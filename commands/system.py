@@ -15,12 +15,22 @@ def _has_tty():
 
 
 def _power(command):
-    """Run power command (poweroff or reboot) after sync."""
+    """Run power command (poweroff or reboot) after sync and persistence save."""
+    # Persist all configuration changes before shutdown/reboot
     try:
-        subprocess.run(["sync"], check=False)
+        persistence.save()
+    except Exception as e:
+        print(f"Error saving configuration: {e}")
+        log_path = executor.write_log(f"system-{command}", e)
+        print(f"Log: {log_path if log_path else 'unavailable'}")
+        return False
+
+    try:
+        subprocess.run(["sync"], check=True)
         result = subprocess.run([command], check=False)
         return result.returncode == 0
-    except FileNotFoundError:
+    except (FileNotFoundError, subprocess.CalledProcessError) as e:
+        print(f"Error during {command}: {e}")
         return False
 
 
