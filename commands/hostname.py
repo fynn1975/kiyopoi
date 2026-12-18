@@ -1,17 +1,27 @@
+import os
 import socket
 import re
 import subprocess
 from pathlib import Path
 
+from core import confirmation
+from core import executor
+from core import persistence
+
+from config import defaults
+
 hostname_file_path = Path("/etc/hostname")
 
-def status():
+def status() -> int:
     try:
         with open(hostname_file_path, "r") as f:
             current_hostname = f.read().strip()
-        print(f"Current hostname: {current_hostname}")
+        # AGENTS.md spec: "Current hostname : alpine-rpi" (space before colon)
+        print(f"Current hostname : {current_hostname}")
+        return 0
     except Exception as e:
         print(f"Error reading hostname: {e}")
+        return 1
 
 def _validate_hostname(hostname):
     # Hostname must be 1-63 characters long, can contain letters, digits, and hyphens
@@ -22,26 +32,29 @@ def _validate_hostname(hostname):
         return False
     return True
 
-def config():
+def config() -> int:
+    if os.geteuid() != 0:
+        print("Error: This command must be run as root.")
+        return 1
+
     current_hostname = socket.gethostname()
-    print(f"Current hostname: {current_hostname}")
+    print(f"Current hostname : {current_hostname}")
     new_hostname = input("New hostname: ").strip()
 
     if not _validate_hostname(new_hostname):
-        print("Error: Invalid hostname. ")
+        print("Error: Invalid hostname.")
         print("Hostname must be 1-63 characters long, can contain letters, digits, and hyphens, and cannot start or end with a hyphen.")
-        return
+        return 1
 
     if new_hostname == current_hostname:
         print("Error: Hostname is already configured.")
-        return
+        return 1
 
-    print(f"\nCurrent hostname: {current_hostname}")
-    print(f"New hostname: {new_hostname}")
-    answer = input("Apply this configuration? (y/n): ").strip().lower()
-    if answer != "y":
+    print(f"\nCurrent hostname : {current_hostname}")
+    print(f"New hostname : {new_hostname}")
+    if not confirmation.confirm():
         print("Configuration aborted.")
-        return
+        return 1
 
     try:
         # Write the new hostname to /etc/hostname
@@ -52,13 +65,27 @@ def config():
         # Apply the new hostname immediately
         try:
             subprocess.run(["hostname", new_hostname], check=True)
-            print(f"Configuration applied.")
+            print("Configuration applied.")
         except subprocess.CalledProcessError:
-            print("Error applying configuration. ")
+            print("Error applying configuration.")
             hostname_file_path.write_text(old_hostname + "\n")  # Revert to old hostname
             print("Reverted.")
-            return
+            return 1
+
+        # Persist configuration
+        try:
+            persistence.save()
+        except Exception as e:
+            print("Error saving configuration!")
+            log_path = executor.write_log("hostname-config", e)
+            print(f"Log: {log_path if log_path else 'unavailable'}")
+            print("Reverted.")
+            hostname_file_path.write_text(old_hostname + "\n")
+            subprocess.run(["hostname", old_hostname], check=False)
+            return 1
+        print("Configuration saved.")
+        return 0
 
     except Exception as e:
         print(f"Error applying configuration: {e}")
-        return
+        return 1
