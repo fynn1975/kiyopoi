@@ -1392,6 +1392,22 @@ def _config_hotspot(iface):
     return 0
 
 
+def _persist_network_state(log_name):
+    """Persist network state changes with rollback on failure."""
+    persistence.ensure_network_paths_included()
+    print("Configuration applied.")
+    try:
+        persistence.save()
+    except Exception as e:
+        print("Error saving configuration!")
+        log_path = executor.write_log(log_name, e)
+        print(f"Log: {log_path if log_path else 'unavailable'}")
+        print("Reverted.")
+        return False
+    print("Configuration saved.")
+    return True
+
+
 def switch_to_wifi():
     """Switch to WiFi mode."""
     if not _check_root():
@@ -1447,49 +1463,16 @@ def switch_to_wifi():
         print("Note: No saved WiFi network. Use 'kiyopoi network config' to add one.")
         # Mode switch succeeded but no connection
         _set_network_state("wifi")
-        persistence.ensure_network_paths_included()
-        print("Configuration applied.")
-        try:
-            persistence.save()
-        except Exception as e:
-            print("Error saving configuration!")
-            log_path = executor.write_log("network-wifi", e)
-            print(f"Log: {log_path if log_path else 'unavailable'}")
-            print("Reverted.")
-            return 1
-        print("Configuration saved.")
-        return 0
+        return 0 if _persist_network_state("network-wifi") else 1
 
     if connected:
         _set_network_state("wifi")
-        persistence.ensure_network_paths_included()
-        print("Configuration applied.")
-        try:
-            persistence.save()
-        except Exception as e:
-            print("Error saving configuration!")
-            log_path = executor.write_log("network-wifi", e)
-            print(f"Log: {log_path if log_path else 'unavailable'}")
-            print("Reverted.")
-            return 1
-        print("Configuration saved.")
-        return 0
+        return 0 if _persist_network_state("network-wifi") else 1
     else:
         # No profiles at all
         print("Note: No saved WiFi network. Use 'kiyopoi network config' to add one.")
         _set_network_state("wifi")
-        persistence.ensure_network_paths_included()
-        print("Configuration applied.")
-        try:
-            persistence.save()
-        except Exception as e:
-            print("Error saving configuration!")
-            log_path = executor.write_log("network-wifi", e)
-            print(f"Log: {log_path if log_path else 'unavailable'}")
-            print("Reverted.")
-            return 1
-        print("Configuration saved.")
-        return 0
+        return 0 if _persist_network_state("network-wifi") else 1
 
 
 def switch_to_hotspot():
@@ -1552,18 +1535,7 @@ def switch_to_hotspot():
 
     if _wait_for_hotspot_started(iface, defaults.HOTSPOT_START_TIMEOUT):
         _set_network_state("hotspot")
-        persistence.ensure_network_paths_included()
-        print("Configuration applied.")
-        try:
-            persistence.save()
-        except Exception as e:
-            print("Error saving configuration!")
-            log_path = executor.write_log("network-hotspot", e)
-            print(f"Log: {log_path if log_path else 'unavailable'}")
-            print("Reverted.")
-            return 1
-        print("Configuration saved.")
-        return 0
+        return 0 if _persist_network_state("network-hotspot") else 1
     else:
         print("Error: Failed to start hotspot.")
         # Revert
