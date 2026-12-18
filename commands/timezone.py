@@ -4,6 +4,10 @@ from pathlib import Path
 import shutil
 import subprocess
 
+from core import confirmation
+from core import executor
+from core import persistence
+
 
 def _run(*command):
     try:
@@ -110,7 +114,7 @@ def _rtc_in_local_timezone():
     return "unknown"
 
 
-def status():
+def status() -> int:
     utc_time = datetime.now(timezone.utc)
     local_time = utc_time.astimezone()
     ntp_service, ntp_state = _ntp_service()
@@ -120,68 +124,96 @@ def status():
     if timezone_name == "unknown":
         timezone_name = abbreviation
 
-    print(f"Local time: {_format_time(local_time)} {abbreviation}")
-    print(f"Universal time: {_format_time(utc_time)} UTC")
-    print(f"RTC time: {_rtc_time()}")
-    print(f"Time zone: {timezone_name} ({abbreviation}, {offset})")
-    print(f"System clock synchronized: {_clock_synchronized(ntp_service)}")
-    print(f"NTP service: {ntp_state}")
-    print(f"RTC in local TZ: {_rtc_in_local_timezone()}")
+    # AGENTS.md spec: aligned columns with space before colon
+    print(f"Local time                : {_format_time(local_time)} {abbreviation}")
+    print(f"Universal time            : {_format_time(utc_time)} UTC")
+    print(f"RTC time                  : {_rtc_time()}")
+    print(f"Time zone                 : {timezone_name} ({abbreviation}, {offset})")
+    print(f"System clock synchronized : {_clock_synchronized(ntp_service)}")
+    print(f"NTP service               : {ntp_state}")
+    print(f"RTC in local TZ           : {_rtc_in_local_timezone()}")
+    return 0
 
-def config():
+def config() -> int:
+    if os.geteuid() != 0:
+        print("Error: This command must be run as root.")
+        return 1
+
     current_timezone = _timezone_name()
-    print(f"Current timezone: {current_timezone}")
+    print(f"Current timezone : {current_timezone}")
     new_timezone = input("New timezone (e.g., 'America/New_York'): ").strip()
     if not new_timezone:
         print("Error: Timezone cannot be empty.")
-        return
-    else:
-        # Validate the input format of the new timezone
-        if "/" not in new_timezone or new_timezone.startswith("/") or new_timezone.endswith("/"):
-            print("Error: Invalid timezone.")
-            print("Please use 'Region/City' format.")
-            return
-        # Validate the new timezone
-        zoneinfo_root = Path("/usr/share/zoneinfo").resolve()
-        zoneinfo_path = (zoneinfo_root / new_timezone).resolve()
-        # Check the timezone file location
-        try:
-            zoneinfo_path.relative_to(Path(zoneinfo_root))
-        except ValueError:
-            print(f"Error: Invalid timezone '{new_timezone}'.")
-            return
-        # Check if the timezone path is a file
-        if not zoneinfo_path.is_file():
-            print(f"Error: Timezone '{new_timezone}' does not exist.")
-            return
+        return 1
 
-    print(f"\nCurrent timezone: {current_timezone}")
-    print(f"New timezone: {new_timezone}")
-    answer = input("Apply this configuration? (y/n): ").strip().lower()
-    if answer != "y":
+    # Validate the input format of the new timezone
+    if "/" not in new_timezone or new_timezone.startswith("/") or new_timezone.endswith("/"):
+        print("Error: Invalid timezone.")
+        print("Please use 'Region/City' format.")
+        return 1
+    # Validate the new timezone
+    zoneinfo_root = Path("/usr/share/zoneinfo").resolve()
+    zoneinfo_path = (zoneinfo_root / new_timezone).resolve()
+    # Check the timezone file location
+    try:
+        zoneinfo_path.relative_to(Path(zoneinfo_root))
+    except ValueError:
+        print(f"Error: Invalid timezone '{new_timezone}'.")
+        return 1
+    # Check if the timezone path is a file
+    if not zoneinfo_path.is_file():
+        print(f"Error: Timezone '{new_timezone}' does not exist.")
+        return 1
+
+    print(f"\nCurrent timezone : {current_timezone}")
+    print(f"New timezone : {new_timezone}")
+    if not confirmation.confirm():
         print("Configuration aborted.")
-        return
+        return 1
 
     try:
         # Update /etc/timezone
         timezone_file_path = Path("/etc/timezone")
+        old_timezone = timezone_file_path.read_text().strip() if timezone_file_path.exists() else ""
         timezone_file_path.write_text(new_timezone + "\n")
 
         # Update /etc/localtime by creating a symlink to the new timezone file
         localtime_path = Path("/etc/localtime")
+        old_localtime = None
         if localtime_path.exists() or localtime_path.is_symlink():
+            old_localtime = localtime_path.resolve()
             shutil.move(str(localtime_path), str(localtime_path) + ".bak")
 
         try:
             localtime_path.symlink_to(zoneinfo_path)
-        except:
-            print("Error applying configuration. ")
-            # Restore the original /etc/localtime if it was moved
+        except Exception as e:
+            print("Error applying configuration.")
+            # Restore the original /etc/loc�time if it was moved
             if (localtime_path.parent / (localtime_path.name + ".bak")).exists():
                 shutil.move(str(localtime_path.parent / (localtime_path.name + ".bak")), str(localtime_path))
-            return
+            if old_timezone:
+                timezone_file_path.write_text(old_timezone + "\n")
+            return 1
 
         print("Configuration applied.")
+
+        # Persist configuration
+        try:
+            persistence.save()
+        except Exception as e:
+            print("Error saving configuration!")
+            log_path = executor.write_log("timezone-config", e)
+            print(f"Log: {log_path if log_path else 'unavailable'}")
+            print("Reverted.")
+            # Revert changes
+            if (localtime_path.parent / (localtime_path.name + ".bak")).exists():
+                shutil.move(str(localtime_path.parent / (localtime_path.name + ".bak")), str(localtime_path))
+            if old_timezone:
+                timezone_file_path.write_text(old_timezone + "\n")
+            return 1
+        print("Configuration saved.")
+        return 0
+
     except Exception as e:
         print(f"Error applying configuration: {e}")
-        return
+        return 1
