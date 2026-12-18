@@ -1,0 +1,33 @@
+# Kiyopoi GPIO Physical Interface Handler Configuration
+# Edit this file to customize GPIO pins, timings, and CLI root folder.
+# After changes: rc-service kiyopoi-gpio restart && lbu commit
+
+# Root folder of kiyopoi-cli (where kiyopoi.py lives)
+# The init script launches: python3 ${KIYOPOI_ROOT}/kiyopoi_gpio.py --root ${KIYOPOI_ROOT}
+KIYOPOI_ROOT="/home/pi/kiyopoi-cli"
+
+# GPIO chip path (empty = auto-detect pinctrl-bcm2835, fallback /dev/gpiochip0)
+KIYOPOI_GPIO_CHIP=""
+
+# GPIO pin numbers (BCM numbering)
+# Shutdown button: Pin 5 = GPIO3 (button to GND, active-low)
+KIYOPOI_SHUTDOWN_GPIO="3"
+# Hotspot button: Pin 11 = GPIO17 (button to GND, active-low)
+KIYOPOI_HOTSPOT_GPIO="17"
+# Hotspot status LED: Pin 13 = GPIO27 (anode to GPIO, cathode via resistor to GND, active-high)
+KIYOPOI_LED_GPIO="27"
+
+# Debounce time in milliseconds (button must stay low this long after falling edge)
+KIYOPOI_DEBOUNCE_MS="50"
+
+# Shutdown button hold requirement in seconds (0 = plain click, >0 = hold required)
+KIYOPOI_SHUTDOWN_HOLD_SECONDS="0"
+
+# LED blink half-cycle interval in seconds (used for WiFi-connected state)
+KIYOPOI_LED_BLINK_INTERVAL="0.5"
+
+# Network state polling interval in seconds (idle polling)
+KIYOPOI_STATUS_POLL_SECONDS="3"
+
+# Timeout for CLI network actions (switch_to_hotspot/switch_to_wifi) in seconds
+KIYOPOI_ACTION_TIMEOUT_SECONDS="60"

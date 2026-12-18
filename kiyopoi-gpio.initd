@@ -1,0 +1,45 @@
+#!/sbin/openrc-run
+
+name="kiyopoi-gpio"
+description="Kiyopoi Physical Interface Handler (shutdown button, hotspot button, status LED)"
+
+command="/usr/bin/python3"
+command_args="${KIYOPOI_ROOT}/kiyopoi_gpio.py --root ${KIYOPOI_ROOT}"
+command_background=true
+pidfile="/run/${RC_SVCNAME}.pid"
+output_log="/var/log/kiyopoi-gpio.log"
+error_log="/var/log/kiyopoi-gpio.log"
+
+depend() {
+	need localmount
+	after iwd
+	use logger
+}
+
+start_pre() {
+	export KIYOPOI_ROOT
+	export KIYOPOI_GPIO_CHIP
+	export KIYOPOI_SHUTDOWN_GPIO
+	export KIYOPOI_HOTSPOT_GPIO
+	export KIYOPOI_LED_GPIO
+	export KIYOPOI_DEBOUNCE_MS
+	export KIYOPOI_SHUTDOWN_HOLD_SECONDS
+	export KIYOPOI_LED_BLINK_INTERVAL
+	export KIYOPOI_STATUS_POLL_SECONDS
+	export KIYOPOI_ACTION_TIMEOUT_SECONDS
+
+	checkpath -d /run
+
+	if ! ${command} ${command_args} --check; then
+		eerror "Configuration check failed, refusing to start"
+		return 1
+	fi
+
+	return 0
+}
+
+stop() {
+	ebegin "Stopping ${name}"
+	start-stop-daemon --stop --pidfile "${pidfile}" --signal TERM
+	eend $?
+}
