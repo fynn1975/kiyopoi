@@ -267,9 +267,10 @@ def config():
     was_running = (_service_state() == "Running")
 
     # Create temp copy
-    fd, temp_path = tempfile.mkstemp(prefix="kiyopoi-sshd_config-", dir="/tmp")
+    temp_path = None
+    fd, temp_path_str = tempfile.mkstemp(prefix="kiyopoi-sshd_config-", dir="/tmp")
     os.close(fd)
-    temp_path = Path(temp_path)
+    temp_path = Path(temp_path_str)
     temp_path.write_bytes(original_bytes)
     temp_path.chmod(0o600)
 
