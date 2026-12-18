@@ -143,8 +143,18 @@ def _current_mode(iface):
         return None
     out = _strip_ansi(out)
     for line in out.splitlines():
-        if line.strip().startswith("Mode"):
-            return line.split(":", 1)[1].strip().lower()
+        stripped = line.strip()
+        # iwctl output may have '*' prefix for settable properties
+        parts = stripped.split(None, 2)
+        if len(parts) >= 2 and parts[1] == "Mode":
+            if len(parts) > 2:
+                return parts[2].strip().lower()
+            return "station"
+        if stripped.startswith("Mode"):
+            # Fallback for formats without '*' prefix
+            parts = stripped.split(None, 1)
+            if len(parts) > 1:
+                return parts[1].strip().lower()
     return None
 
 
@@ -157,10 +167,17 @@ def _station_info(iface):
     state = None
     connected_network = None
     for line in out.splitlines():
-        if line.strip().startswith("State"):
-            state = line.split(":", 1)[1].strip().lower()
-        elif line.strip().startswith("Connected network"):
-            connected_network = line.split(":", 1)[1].strip()
+        stripped = line.strip()
+        if stripped.startswith("State"):
+            # iwctl uses space-separated columns, not colons
+            parts = stripped.split(None, 1)
+            if len(parts) > 1:
+                state = parts[1].strip().lower()
+        elif stripped.startswith("Connected network"):
+            # iwctl uses space-separated columns, not colons
+            parts = stripped.split(None, 2)
+            if len(parts) > 2:
+                connected_network = parts[2].strip()
     return {"state": state, "connected_network": connected_network}
 
 
@@ -185,10 +202,17 @@ def _ap_info(iface):
     started = False
     ssid = None
     for line in out.splitlines():
-        if line.strip().startswith("Started"):
-            started = line.split(":", 1)[1].strip().lower() == "true"
-        elif line.strip().startswith("Name"):
-            ssid = line.split(":", 1)[1].strip()
+        stripped = line.strip()
+        if stripped.startswith("Started"):
+            # iwctl uses space-separated columns, not colons
+            parts = stripped.split(None, 1)
+            if len(parts) > 1:
+                started = parts[1].strip().lower() == "true"
+        elif stripped.startswith("Name"):
+            # iwctl uses space-separated columns, not colons
+            parts = stripped.split(None, 1)
+            if len(parts) > 1:
+                ssid = parts[1].strip()
     return {"started": started, "ssid": ssid}
 
 
