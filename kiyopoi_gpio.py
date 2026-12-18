@@ -161,25 +161,35 @@ class GPIODBackend:
 
 def _find_gpio_chip(preferred=""):
     if preferred:
-        if Path(preferred).exists():
-            return preferred
+        try:
+            if Path(preferred).exists():
+                return preferred
+        except PermissionError:
+            pass
         return None
 
     for i in range(8):
         path = f"/dev/gpiochip{i}"
-        if Path(path).exists():
-            try:
-                if gpiod is None:
-                    continue
-                chip = gpiod.Chip(path)
-                info = chip.get_info() if hasattr(chip, "get_info") else None
-                if info and "pinctrl-bcm2835" in str(info).lower():
-                    return path
-            except Exception:
-                pass
+        try:
+            if not Path(path).exists():
+                continue
+        except PermissionError:
+            continue
+        try:
+            if gpiod is None:
+                continue
+            chip = gpiod.Chip(path)
+            info = chip.get_info() if hasattr(chip, "get_info") else None
+            if info and "pinctrl-bcm2835" in str(info).lower():
+                return path
+        except Exception:
+            pass
 
-    if Path("/dev/gpiochip0").exists():
-        return "/dev/gpiochip0"
+    try:
+        if Path("/dev/gpiochip0").exists():
+            return "/dev/gpiochip0"
+    except PermissionError:
+        pass
     return None
 
 
@@ -599,7 +609,7 @@ def main():
     parser.add_argument("--root", help="Path to kiyopoi-cli root folder")
     parser.add_argument("--check", action="store_true", help="Validate configuration and exit")
     parser.add_argument("--simulate", action="store_true", help="Run in simulation mode (no GPIO)")
-    parser.add_argument("--help", action="help", help="Show this help message and exit")
+
     args = parser.parse_args()
 
     config = {k: _get_env(k, v) for k, v in DEFAULTS.items()}
