@@ -112,11 +112,34 @@ def ensure_lbu_include(path: str) -> bool:
     return _ensure_lbu_include(path)
 
 
-def ensure_network_paths_included() -> None:
-    """Ensure network-related paths are in lbu include list."""
+def ensure_kiyopoi_paths_included() -> None:
+    """Ensure all kiyopoi-managed paths are in lbu include list.
+    
+    This covers network, hostname, timezone, SSH, and user management configs.
+    """
+    # Network (IWD)
     _ensure_lbu_include("/var/lib/iwd")
     _ensure_lbu_include("/etc/iwd")
+    # Network interfaces
+    _ensure_lbu_include("/etc/network/interfaces")
+    # Hostname
+    _ensure_lbu_include("/etc/hostname")
+    # Timezone
+    _ensure_lbu_include("/etc/timezone")
+    _ensure_lbu_include("/etc/localtime")
+    # SSH
+    _ensure_lbu_include("/etc/ssh/sshd_config")
+    # User management
+    _ensure_lbu_include("/etc/passwd")
+    _ensure_lbu_include("/etc/shadow")
+    _ensure_lbu_include("/etc/group")
+    # Kiyopoi config
     _ensure_lbu_include("/etc/kiyopoi")
+
+
+def ensure_network_paths_included() -> None:
+    """Backward compatibility wrapper for network-specific paths."""
+    ensure_kiyopoi_paths_included()
 
 
 def save() -> None:
