@@ -215,31 +215,44 @@ def status():
 
 def change_password():
     """Change password for a user."""
+    return _change_password_interactive()
+
+
+def _change_password_interactive(target=None, log_name="user-password"):
+    """Internal helper for password change logic.
+    
+    Args:
+        target: Username to change password for. If None, prompt interactively.
+        log_name: Log name for persistence.
+    Returns:
+        0 on success, 1 on failure.
+    """
     if not executor.require_root():
         return 1
 
-    invoking = get_invoking_user()
     users = list_users()
     user_names = [u.pw_name for u in users]
 
     # Determine target user
-    if invoking and invoking in user_names:
-        target = invoking
-        print()
-        print(f"Username         : {target}")
-    else:
-        try:
+    if target is None:
+        invoking = get_invoking_user()
+        if invoking and invoking in user_names:
+            target = invoking
             print()
-            target = input("Username         : ").strip()
-        except (EOFError, KeyboardInterrupt):
-            print("\nConfiguration aborted.")
-            return 1
-        if not target:
-            print("Error: Username cannot be empty.")
-            return 1
-        if target not in user_names:
-            print(f"Error: User '{target}' not found.")
-            return 1
+            print(f"Username         : {target}")
+        else:
+            try:
+                print()
+                target = input("Username         : ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nConfiguration aborted.")
+                return 1
+            if not target:
+                print("Error: Username cannot be empty.")
+                return 1
+            if target not in user_names:
+                print(f"Error: User '{target}' not found.")
+                return 1
 
     # Check password state
     state = get_password_state(target)
@@ -318,7 +331,7 @@ def change_password():
         persistence.restore(shadow_snapshot)
 
     success = persistence.apply_and_save(
-        "user-password",
+        log_name,
         apply,
         revert,
         confirmed=True,
