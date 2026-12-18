@@ -867,15 +867,15 @@ def _wifi_scan_and_connect(iface):
     else:
         passphrase = ""
 
-    # Save profile
-    _save_wifi_profile(ssid, passphrase)
-
     print()
     print(f"Network: {ssid}")
     print(f"Mode: Automatic (DHCP)")
     if not confirmation.confirm():
-        _delete_wifi_profile(ssid)
+        print("Configuration aborted.")
         return 1
+
+    # Save profile AFTER confirmation
+    _save_wifi_profile(ssid, passphrase)
 
     # Connect
     _rfkill_unblock()
