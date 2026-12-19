@@ -23,12 +23,22 @@ def status() -> int:
         print(f"Error reading hostname: {e}")
         return 1
 
+RESERVED_HOSTNAMES = {
+    "localhost",
+    "localhost.localdomain",
+    "broadcasthost",
+    "",  # empty
+}
+
 def _validate_hostname(hostname):
     # Hostname must be 1-63 characters long, can contain letters, digits, and hyphens
     # It cannot start or end with a hyphen
     if len(hostname) < 1 or len(hostname) > 63:
         return False
     if not re.match(r'^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$', hostname):
+        return False
+    # Check reserved names (case-insensitive)
+    if hostname.lower() in RESERVED_HOSTNAMES:
         return False
     return True
 
