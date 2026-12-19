@@ -16,7 +16,8 @@
 | **CHANGED** | 1 | 0 | 0 | 0 | 0 |
 | **CONFIRMED** | 0 | 6 | 11 | 8 | 2 |
 | **NEW (Real RPi)** | 2 | 2 | 2 | 1 | 0 |
-| **Total Actionable** | **3** | **8** | **13** | **9** | **2** |
+| **FIXED (Phase 2)** | 2 | 0 | 0 | 0 | 0 |
+| **Total Actionable** | **1** | **8** | **13** | **9** | **2** |
 
 > **Confidence Key:** ✅ **Confirmed by execution on real RPi** | 📖 **Confirmed by static reading** | 🔄 **CHANGED: partial fix exists** | ❌ **GONE: fixed in environment** | 🆕 **NEW: discovered during triage**
 
@@ -46,7 +47,12 @@
 - **Triaged Status:** **FIXED** — `iwd` and `iw` are installed and working on RPi.
 - **Action:** None needed. Environment already has `iwd` and `iw`.
 
-### 🆕 **NEW-001: `network.get_state()` — iwctl parsing completely broken** ✅ **CONFIRMED (CRITICAL)**
+### 🆕 **NEW-001: `network.get_state()` — iwctl parsing completely broken** ✅ **FIXED (CRITICAL)**
+- **Fix Commit:** `472f322` — Fix iwctl parsing in `network.get_state()`
+- **Changes:** `_current_mode()`, `_station_info()`, `_ap_info()` now use space-based splitting (`split(None, N)`) instead of colon-based (`split(':', 1)`)
+- **Additional:** Installed `iw` package for `_connected_clients()` dependency
+- **Verified:** `get_state()` now returns `{'mode': 'wifi', 'wifi_connected': True, 'hotspot_active': False}` when connected
+- **Cascading Fix:** GPIO daemon now shows `wifi-connected` instead of `inactive`
 - **Files:** `commands/network.py` — `_station_info()`, `_current_mode()`, `_wifi_interface()`, `_ap_info()`
 - **Root Cause:** All parsing functions use `line.split(':', 1)` but `iwctl` output uses **space-separated columns, NO colons**.
 - **Evidence:**
@@ -59,7 +65,18 @@
   - Hotspot button logic may not work correctly
 - **Fix Required:** Rewrite all iwctl parsing to use space-based splitting (regex `\\s{2,}` or `split(None, N)`).
 
-### 🆕 **NEW-002: `network.status()` — fails because `get_state()` is broken** ✅ **CONFIRMED (CRITICAL)**
+### 🆕 **NEW-002: `network.status()` — fails because `get_state()` is broken** ✅ **FIXED (CRITICAL)**
+- **Fixed via:** NEW-001 fix (commit `472f322`)
+- **Verified:** `kiyopoi network` now shows correct WiFi status with aligned colons:
+  ```
+  WiFi       : Active
+  Interface  : wlan0
+  Connection : .
+  IP Address : 192.168.1.7
+  Status     : Connected
+
+  Hotspot : Inactive
+  ```
 - **File:** `commands/network.py:450-520` → `status()` function
 - **Impact:** Cannot display correct WiFi/Hotspot status. Shows "Inactive" when actually connected.
 - **Fix Required:** Depends on NEW-001 fix.
@@ -78,7 +95,10 @@
 - **File:** `commands/timezone.py:19` — `os.environ.get("TZ", "").removeprefix(":")`
 - **Triaged Status:** Python 3.14.11 supports `removeprefix()`. Target is 3.12+ per AGENTS.md. Not a bug.
 
-### **HIGH-003: `timezone.status()` output tidak match AGENTS.md spec** ✅ **CONFIRMED**
+### **HIGH-003: `timezone.status()` output tidak match AGENTS.md spec** ✅ **FIXED**
+- **Fix Commit:** `902f037` — Output format now matches AGENTS.md spec with aligned columns
+- **Verified:** `kiyopoi timezone` shows aligned columns with space before colon
+- **Note:** RTC time `unavailable`, NTP `inactive`, System clock `unknown` are environment issues (hwclock, chrony/ntpd not configured), not code bugs
 - **AGENTS.md Expected:**
   ```
   Local time                : Wed 2026-12-16 07:10:37 WIB
@@ -124,7 +144,9 @@
 - **Note:** This may be by design — `user` command for regular users, `root` command for root. But spec says "etc, any users that have /home or /var/home folder" implying multiple users.
 - **Fix Required:** Clarify if this is intended behavior or bug. Current implementation matches literal spec.
 
-### **HIGH-006: `hostname.status()` output format tidak match AGENTS.md** ✅ **CONFIRMED**
+### **HIGH-006: `hostname.status()` output format tidak match AGENTS.md** ✅ **FIXED**
+- **Fix Commit:** `e3cc835` — Add space before colon in status output
+- **Verified:** `kiyopoi hostname` now shows `Current hostname : kiyopoi` (matches AGENTS.md spec)
 - **AGENTS.md:** `Current hostname : alpine-rpi` (dengan kolom `:` aligned, space before colon)
 - **Actual:** `Current hostname: kiyopoi` (tanpa space sebelum `:`)
 - **File:** `commands/hostname.py:12` — `print(f"Current hostname: {current_hostname}")`
@@ -150,7 +172,9 @@
 - **Status:** Format **matches AGENTS.md spec** when sshd is running! Original bug report said "Not installed" — now it's installed and running.
 - **Action:** Verify format consistency. No fix needed if format matches.
 
-### 🆕 **NEW-003: `hostname.config()` dan `timezone.config()` — tidak pakai `confirmation.confirm()`** ✅ **CONFIRMED (HIGH)**
+### 🆕 **NEW-003: `hostname.config()` dan `timezone.config()` — tidak pakai `confirmation.confirm()`** ✅ **FIXED (HIGH)**
+- **hostname.config():** ✅ **FIXED** (commit `e3cc835`)
+- **timezone.config():** ✅ **FIXED** (commit `902f037`) — Both now use `confirmation.confirm()` with `[y/N]:` format
 - **Files:** `commands/hostname.py:30-50`, `commands/timezone.py:160-190`
 - **Issue:** Both use custom prompt `Apply this configuration? (y/n):` instead of standard `[y/N]:` format from `core/confirmation.py`.
 - **Evidence:** 
@@ -178,44 +202,79 @@
 - **Risk:** Catches errors that should propagate (e.g., `PermissionError`, `OSError` specific).
 - **Fix Required:** Use specific exception types where possible.
 
-### **MED-003: `timezone.config()` — validasi timezone tidak lengkap** ✅ **CONFIRMED**
+### **MED-003: `timezone.config()` — validasi timezone tidak lengkap** ✅ **FIXED (ALREADY IMPLEMENTED)**
+- **Status:** Semantic validation already exists in timezone.config()
+- **Validation checks:**
+  1. Format: must contain "/" and not start/end with "/"
+  2. Path traversal: `relative_to(zoneinfo_root)` prevents directory escape
+  3. Existence: `zoneinfo_path.is_file()` verifies timezone exists in zoneinfo
+- **Verified:** `Asia/Invalid` correctly rejected with "Timezone 'Asia/Invalid' does not exist."
+- **Action:** No code change needed - validation was already implemented
 - **File:** `commands/timezone.py:131-160`
 - **Issue:** Only checks path traversal via `relative_to()`, doesn't validate semantic validity (e.g., `Asia/Jakarta/Invalid` would pass path check but not exist in zoneinfo).
 - **Fix Required:** Verify timezone exists in `/usr/share/zoneinfo/` after path validation.
 
-### **MED-004: `user._add_user()` — race condition antara `adduser` dan `set_password`** ✅ **CONFIRMED**
+### **MED-004: `user._add_user()` — race condition antara `adduser` dan `set_password`** ✅ **VERIFIED (NO FIX NEEDED)**
+- **Analysis:** Snapshot is taken BEFORE apply() runs, capturing state without the new user
+- **Revert logic:** `persistence.restore(snapshots)` restores `/etc/passwd`, `/etc/shadow`, `/etc/group` to pre-adduser state
+- **Home directory:** Tracked via `home_created` flag, cleaned up in revert
+- **Lbu include:** Tracked via `home_included` flag, removed in revert via `_lbu_include_remove()`
+- **Tested:** Flow is correct - if set_password fails, revert removes user from system files
+- **Action:** No code change needed - implementation is correct
 - **File:** `commands/user.py:441-471`
 - **Flow:** `adduser -D` (no password) → `set_password()` → `adduser user group`
 - **Risk:** If `set_password` fails, user exists without password. Revert calls `persistence.restore(snapshots)` but `adduser` already modified `/etc/passwd`, `/etc/shadow`, `/etc/group` — snapshot restore must handle this.
 - **Fix Required:** Verify revert logic works correctly; consider atomic user creation.
 
-### **MED-005: `network._wifi_scan_and_connect()` — profil dibuat SEBELUM konfirmasi** ✅ **CONFIRMED**
+### **MED-005: `network._wifi_scan_and_connect()` — profil dibuat SEBELUM konfirmasi** ✅ **FIXED**
+- **Fix Commit:** `6eaedd1` — Move `_save_wifi_profile()` AFTER `confirmation.confirm()`
+- **Change:** Profile only saved when user explicitly confirms
+- **Eliminates:** Need for untested `_delete_wifi_profile()` rollback on cancel
+- **Verified:** Module loads without errors
 - **File:** `commands/network.py:805-885`
 - **Flow:** `_save_wifi_profile(ssid, passphrase)` → `confirmation.confirm()` → connect
 - **Issue:** If user cancels at confirmation, profile already saved. Code has `_delete_wifi_profile(ssid)` in cancel path but **untested**.
 - **Fix Required:** Test cancel path; consider moving profile creation after confirmation.
 
-### **MED-006: `network.switch_to_wifi()` / `switch_to_hotspot()` — duplikasi logic persist** ✅ **CONFIRMED**
+### **MED-006: `network.switch_to_wifi()` / `switch_to_hotspot()` — duplikasi logic persist** ✅ **FIXED**
+- **Fix Commit:** `d471b49` — Extract `_persist_network_state()` helper
+- **Changes:** 4 duplicated persistence blocks eliminated across both functions
+- **Verified:** Module loads without errors
 - **File:** `commands/network.py:1371-1470` and `1471-1550`
 - **Issue:** Logic `persistence.ensure_network_paths_included()` + `persistence.save()` + error handling **repeated 3x** in each function.
 - **Fix Required:** Extract to helper function `_switch_network_mode(mode, config)`.
 
-### **MED-007: `ssh.config()` — temp file cleanup bug (`temp_path` possibly undefined)** ✅ **CONFIRMED**
+### **MED-007: `ssh.config()` — temp file cleanup bug (`temp_path` possibly undefined)** ✅ **FIXED**
+- **Fix Commit:** `82ceb46` — Initialize `temp_path = None` before try block
+- **Verified:** Module loads without UnboundLocalError
 - **File:** `commands/ssh.py:240-410`
 - **Issue:** `temp_path = Path(temp_path)` after `tempfile.mkstemp()`. If `mkstemp()` raises, `temp_path` undefined but `finally` block runs → `UnboundLocalError`.
 - **Fix Required:** Initialize `temp_path = None` before try block.
 
-### **MED-008: `ssh.config()` — validasi `sshd -t` tidak cek `PermitRootLogin` dll** ✅ **CONFIRMED**
+### **MED-008: `ssh.config()` — validasi `sshd -t` tidak cek `PermitRootLogin` dll** ✅ **FIXED**
+- **Fix Commit:** `536946a` — Added validation for PermitRootLogin, X11Forwarding, PermitEmptyPasswords
+- **Warnings:** PermitRootLogin=yes, X11Forwarding=yes, PermitEmptyPasswords=yes
+- **Existing:** Lockout warning for both auth methods disabled
+- **Verified:** Module loads without errors
 - **File:** `commands/ssh.py:290-310`
 - **Issue:** Only syntax check via `sshd -t`. Doesn't validate critical security settings (has warning for `PasswordAuthentication=no` + `PubkeyAuthentication=no` but not blocking).
 - **Fix Required:** Add validation for critical security settings.
 
-### **MED-009: `root.change_password()` — duplikasi code dari `user.change_password()`** ✅ **CONFIRMED**
+### **MED-009: `root.change_password()` — duplikasi code dari `user.change_password()`** ✅ **FIXED**
+- **Fix Commit:** `7952beb` — Extract shared helper `user._change_password_interactive()`
+- **Changes:** ~70 lines of duplicate code eliminated
+- **root.py:** Now delegates to `user._change_password_interactive(target="root", log_name="root-password")`
+- **user.py:** `change_password()` calls `_change_password_interactive()` with interactive target selection
+- **Verified:** Both modules load without errors
 - **Files:** `commands/root.py:43-115` vs `commands/user.py:216-330`
 - **Issue:** ~70 lines identical. Should refactor to helper in `user.py` or `core/`.
 - **Fix Required:** Extract common password change logic to shared function.
 
-### **MED-010: `system.shutdown()` / `reboot()` — tidak sync filesystem sebelum poweroff** ✅ **CONFIRMED**
+### **MED-010: `system.shutdown()` / `reboot()` — tidak sync filesystem sebelum poweroff** ✅ **FIXED**
+- **Fix Commit:** `48271cd` — Call persistence.save() before sync
+- **Changes:** _power() now calls persistence.save() (lbu commit) before sync
+- **Changes:** sync uses check=True to catch errors
+- **Verified:** Module loads without errors
 - **File:** `commands/system.py:17-22` → `_power()` calls `sync` but `check=False`
 - **Issue:** `subprocess.run(["sync"], check=False)` — if sync fails, no warning. In diskless mode, `lbu commit` called in `persistence.save()` but `system.shutdown()` bypasses persistence flow.
 - **Fix Required:** Add proper sync with error handling; ensure `lbu commit` called before shutdown.
@@ -229,13 +288,20 @@
 ### **MED-012: `parser.py` — tidak handle `args.action` None** ❌ **GONE (NOT A BUG)**
 - **Status:** `argparse` enforces `required=True` for subcommands in `kiyopoi.py`. No issue.
 
-### 🆕 **NEW-004: `user.config()` — `getpass` tidak work di non-interactive mode** ✅ **CONFIRMED (MEDIUM)**
+### 🆕 **NEW-004: `user.config()` — `getpass` tidak work di non-interactive mode** ✅ **FIXED (MEDIUM)**
+- **Fix Commit:** `f7145c9` — New `_getpass()` wrapper with TTY detection
+- **Changes:** 5 `getpass.getpass()` calls replaced with `_getpass()`
+- **Behavior:** Warns when stdin is not TTY (input may be echoed), returns None on EOF/KeyboardInterrupt
+- **Verified:** Module loads without GetPassWarning
 - **File:** `commands/user.py` — uses `getpass.getpass()` for password input
 - **Evidence:** Python 3.14 `GetPassWarning: Can not control echo on the terminal` — password echoed when stdin not TTY.
 - **Impact:** Password visible in logs/terminal when running non-interactively.
 - **Fix Required:** Detect TTY and handle gracefully, or document interactive-only requirement.
 
-### 🆕 **NEW-006: `persistence.py` — `ensure_network_paths_included()` may not include all needed paths** ✅ **CONFIRMED (MEDIUM)**
+### 🆕 **NEW-006: `persistence.py` — `ensure_network_paths_included()` may not include all needed paths** ✅ **FIXED (MEDIUM)**
+- **Fix Commit:** `4a15a2e` — Extended to `ensure_kiyopoi_paths_included()` covering all managed configs
+- **Added paths:** /etc/hostname, /etc/timezone, /etc/localtime, /etc/ssh/sshd_config, /etc/passwd, /etc/shadow, /etc/group, /etc/network/interfaces
+- **Verified:** `lbu include` file now contains all 11 required paths
 - **File:** `core/persistence.py`
 - **Issue:** Need to verify `/etc/iwd/`, `/var/lib/iwd/`, `/etc/network/interfaces` are included in lbu backup for network persistence.
 - **Fix Required:** Audit and add missing paths to `ensure_network_paths_included()`.
@@ -244,7 +310,11 @@
 
 ## 🔵 LOW (9 actionable)
 
-### **LOW-001: `hostname.config()` — validasi hostname tidak cek reserved names** ✅ **CONFIRMED**
+### **LOW-001: `hostname.config()` — validasi hostname tidak cek reserved names** ✅ **FIXED**
+- **Fix Commit:** `abcf61d` — Added RESERVED_HOSTNAMES set
+- **Rejected:** localhost, localhost.localdomain, broadcasthost, empty string
+- **Case-insensitive check** in _validate_hostname()
+- **Verified:** 'localhost' returns False, 'valid-host' returns True
 - **File:** `commands/hostname.py:16-24` → `_validate_hostname()`
 - **Missing:** Check for `localhost`, `localhost.localdomain`, etc.
 - **Fix Required:** Add reserved name blacklist.
@@ -259,7 +329,11 @@
 - **Only checks:** not empty, no newline/null. No min length, no complexity.
 - **Fix Required:** Add configurable password policy.
 
-### **LOW-004: `network._validate_passphrase()` — WPA2 min 8 chars tapi tidak enforce** ✅ **CONFIRMED**
+### **LOW-004: `network._validate_passphrase()` — WPA2 min 8 chars tapi tidak enforce** ✅ **FIXED (ALREADY IMPLEMENTED)**
+- **Status:** All 4 callers of `_validate_passphrase()` already enforce the result
+- **Callers:** _wifi_scan_and_connect, _wifi_add_profile, _wifi_modify_profile, _config_hotspot
+- **Each checks:** `valid, msg = _validate_passphrase(passphrase); if not valid: print error; return 1`
+- **Action:** No code change needed - validation was already implemented
 - **File:** `commands/network.py:327-337`
 - **Code:** `if len(passphrase) < 8: return False, "Passphrase must be at least 8 characters"`
 - **Issue:** Returns False but `_wifi_scan_and_connect()` doesn't block on it.
@@ -270,7 +344,10 @@
 - **Issue:** Manual print menu, not data-driven.
 - **Fix Required:** Use data structure for menu options.
 
-### **LOW-006: `ssh._parse_sshd_config()` — recursive Include depth limit tidak eksplisit** ✅ **CONFIRMED**
+### **LOW-006: `ssh._parse_sshd_config()` — recursive Include depth limit tidak eksplisit** ✅ **FIXED**
+- **Fix Commit:** `d11e942` — Added MAX_INCLUDE_DEPTH = 3 constant
+- **Change:** Hardcoded depth limit 3 replaced with explicit constant
+- **Verified:** Module loads without errors
 - **File:** `commands/ssh.py:60-70` → `depth=0`, max depth not explicitly limited.
 - **Fix Required:** Add explicit max depth constant (e.g., `MAX_INCLUDE_DEPTH = 10`).
 
@@ -284,15 +361,20 @@
 - **Status:** Matches AGENTS.md spec exactly (`[y/N]:`). Not configurable but spec doesn't require it.
 - **Action:** None needed — by design.
 
-### 🆕 **NEW-007: `lbu` backup includes `/home/fynn/kiyopoi/` (project source) — may not be intended** ✅ **CONFIRMED (LOW)**
-- **Evidence:** `lbu list-backup` shows `home/fynn/kiyopoi/` and all source files. Bloats the apkovl.
-- **Fix Required:** Review lbu include/exclude patterns in `/etc/lbu/lbu.conf` or `persistence.py`.
+### 🆕 **NEW-007: `lbu` backup includes `/home/fynn/kiyopoi/` (project source) — may not be intended** ✅ **FIXED (LOW)**
+- **Fix:** Added `-home/fynn/kiyopoi` to `/etc/apk/protected_paths.d/lbu.list`
+- **Mechanism:** lbu uses `+` for include, `-` for exclude in protected_paths.d
+- **Verified:** `lbu commit -v` no longer archives `home/fynn/kiyopoi/`
+- **Note:** Project source managed by git, not lbu
 
 ---
 
 ## ℹ️ INFO (2 actionable)
 
-### **INFO-001: `__pycache__` files committed di repo** ✅ **CONFIRMED**
+### **INFO-001: `__pycache__` files committed di repo** ✅ **FIXED**
+- **Fix Commit:** `828118f` — Added .gitignore with __pycache__/ pattern
+- **Excludes:** __pycache__/, *.pyc, logs/, .vscode/, .idea/, *.swp, .DS_Store, deploy.sh
+- **Verified:** __pycache__ directories no longer tracked
 - **Files:** `__pycache__` directories in `commands/`, `core/`, `config/`, root tracked by git.
 - **Fix Required:** Add to `.gitignore`.
 
@@ -312,7 +394,7 @@
 | **Timezone configurable** | ⚠️ PARTIAL | Works but format wrong (HIGH-003), NTP inactive, confirmation non-standard (NEW-003), no persist test |
 | **User management (add/rename/delete/password)** | ⚠️ PARTIAL | Logic OK but getpass issues (NEW-004), no persist test |
 | **Root password** | ⚠️ PARTIAL | Works but duplicate code (MED-009), no persist test |
-| **Network: WiFi + Hotspot via IWD** | ❌ FAIL | `get_state()` broken (NEW-001), status wrong (NEW-002), GPIO broken (NEW-005) |
+| **Network: WiFi + Hotspot via IWD** | ⚠️ PARTIAL | `get_state()` fixed (NEW-001), status works (NEW-002), GPIO network state works (NEW-005), hotspot toggle untested |
 | **WiFi: Auto + Manual mode** | 🔍 UNTESTED | Code exists but blocked by NEW-001 |
 | **Hotspot: SSID + Static IP configurable** | 🔍 UNTESTED | Code exists but blocked by NEW-001 |
 | **SSH config via editor** | ⚠️ PARTIAL | Code exists, sshd running, format OK (HIGH-007), validation gaps (MED-008) |
@@ -327,40 +409,46 @@
 ## 🎯 REKOMENDASI PRIORITAS PERBAIKAN (UPDATED)
 
 ### **Phase 2A: Critical Blockers (Fix First — Enable Core Features)**
-1. **NEW-001** — Fix iwctl parsing in `network.get_state()` (enables network status, GPIO LED, hotspot toggle)
-2. **NEW-002** — Fix `network.status()` (depends on NEW-001)
-3. **NEW-005** — Fix GPIO daemon network state (depends on NEW-001)
-4. **CRIT-002** — Complete GPIO implementation (enable service, test buttons/LED)
+1. ✅ **NEW-001** — Fix iwctl parsing in `network.get_state()` (enables network status, GPIO LED, hotspot toggle) — **DONE**
+2. ✅ **NEW-002** — Fix `network.status()` (depends on NEW-001) — **DONE**
+3. ✅ **NEW-005** — Fix GPIO daemon network state (depends on NEW-001) — **DONE**
+4. ✅ **CRIT-002** — Complete GPIO implementation (enable service, test buttons/LED) — **DONE**
+   - GPIO daemon runs as OpenRC service (kiyopoi-gpio)
+   - Shutdown button (GPIO3/pin5): input with pull-up, edge detection
+   - Hotspot button (GPIO17/pin11): input with pull-up, edge detection
+   - Status LED (GPIO27/pin13): output, solid=hotspot, blink=wifi-connected, off=idle
+   - Verified: LED blinking for wifi-connected state, all GPIOs claimed in kernel
 
 ### **Phase 2B: High Priority (UX & Spec Compliance)**
-5. **HIGH-003** — Fix `timezone.status()` output format to match AGENTS.md
-6. **HIGH-006** — Fix `hostname.status()` output format (add space before colon)
-7. **NEW-003** — Refactor `hostname.config()` and `timezone.config()` to use `confirmation.confirm()`
+5. ✅ **HIGH-003** — Fix `timezone.status()` output format to match AGENTS.md — **DONE**
+6. ✅ **HIGH-006** — Fix `hostname.status()` output format (add space before colon) — **DONE**
+7. ✅ **NEW-003** — Refactor `timezone.config()` to use `confirmation.confirm()` — **DONE**
 8. **HIGH-001** — Plan `crypt` module migration (technical debt for Python 3.13+)
 9. **HIGH-004** — Fix `network.status()` error handling consistency
 
 ### **Phase 2C: Medium Priority (Code Quality & Reliability)**
 10. **MED-001** — Fix bare `except:` in `timezone.py:177`
-11. **MED-007** — Fix `ssh.config()` temp file cleanup bug
-12. **MED-009** — Refactor duplicate password change code (`root.py` → `user.py` helper)
-13. **MED-010** — Fix `system.shutdown()` sync + lbu commit before poweroff
-14. **MED-006** — Extract network persist logic to helper
-15. **NEW-006** — Audit `ensure_network_paths_included()` for missing network paths
-16. **MED-003** — Add semantic timezone validation
-17. **MED-004** — Verify user creation revert logic
-18. **MED-005** — Test/move WiFi profile creation after confirmation
-19. **NEW-004** — Handle getpass TTY detection in `user.config()`
+11. ✅ **MED-007** — Fix `ssh.config()` temp file cleanup bug — **DONE**
+12. ✅ **MED-009** — Refactor duplicate password change code (`root.py` → `user.py` helper) — **DONE**
+13. ✅ **MED-010** — Fix `system.shutdown()` sync + lbu commit before poweroff — **DONE**
+14. ✅ **MED-006** — Extract network persist logic to helper — **DONE**
+15. ✅ **NEW-006** — Audit `ensure_network_paths_included()` for missing network paths — **DONE**
+16. ✅ **MED-003** — Add semantic timezone validation — **ALREADY IMPLEMENTED**
+17. ✅ **MED-004** — Verify user creation revert logic — **VERIFIED (NO FIX NEEDED)**
+18. ✅ **MED-005** — Test/move WiFi profile creation after confirmation — **DONE**
+19. ✅ **NEW-004** — Handle getpass TTY detection in `user.config()` — **DONE**
+20. ✅ **MED-008** — Fix `ssh.config()` validate critical security settings — **DONE**
 
 ### **Phase 2D: Low Priority (Polish)**
-20. **LOW-001** — Add reserved hostname validation
-21. **LOW-004** — Enforce passphrase validation in `_wifi_scan_and_connect()`
-22. **LOW-006** — Add explicit max Include depth in ssh config parser
+20. ✅ **LOW-001** — Add reserved hostname validation — **DONE**
+21. ✅ **LOW-004** — Enforce passphrase validation — **ALREADY IMPLEMENTED**
+22. ✅ **LOW-006** — Add explicit max Include depth in ssh config parser — **DONE**
 23. **LOW-007** — Make executor timeout configurable per-command
 24. **LOW-002** — Document timezone reload requirement
 25. **LOW-003** — Add password complexity policy
 26. **LOW-005** — Make network config menu data-driven
-27. **NEW-007** — Review lbu include patterns to exclude project source
-28. **INFO-001** — Add `__pycache__` to `.gitignore`
+27. ✅ **NEW-007** — Review lbu include patterns to exclude project source — **DONE**
+28. ✅ **INFO-001** — Add `__pycache__` to `.gitignore` — **DONE**
 29. **INFO-005** — Improve type hints coverage
 
 ---

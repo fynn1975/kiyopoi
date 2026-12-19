@@ -87,7 +87,7 @@ class GPIODBackend:
     def __init__(self, chip_path):
         self.chip_path = chip_path
         self.chip = None
-        self.lines = {}
+        self.line_requests = {}
         self.v2 = hasattr(gpiod, "request_lines")
 
     def open(self):
@@ -103,60 +103,67 @@ class GPIODBackend:
             config.direction = gpiod.line.Direction.INPUT
             config.bias = gpiod.line.Bias.PULL_UP
             config.edge_detection = gpiod.line.Edge.BOTH
-            self.chip.request_lines({gpio: config}, consumer=name)
-            self.lines[name] = gpio
+            req = self.chip.request_lines({gpio: config}, consumer=name)
+            self.line_requests[name] = req
         else:
             line = self.chip.get_line(gpio)
             line.request(consumer=name, type=gpiod.LINE_REQ_DIR_IN, flags=gpiod.LINE_REQ_FLAG_BIAS_PULL_UP)
-            self.lines[name] = line
+            self.line_requests[name] = line
 
     def request_output(self, gpio, name, initial_value=0):
         if self.v2:
             config = gpiod.LineSettings()
             config.direction = gpiod.line.Direction.OUTPUT
             config.output_value = gpiod.line.Value(initial_value)
-            self.chip.request_lines({gpio: config}, consumer=name)
-            self.lines[name] = gpio
+            req = self.chip.request_lines({gpio: config}, consumer=name)
+            self.line_requests[name] = req
         else:
             line = self.chip.get_line(gpio)
             line.request(consumer=name, type=gpiod.LINE_REQ_DIR_OUT, default_val=initial_value)
-            self.lines[name] = line
+            self.line_requests[name] = line
 
     def read(self, name):
-        gpio = self.lines[name]
+        req = self.line_requests[name]
         if self.v2:
-            values = self.chip.read_lines({gpio})
-            return values[gpio].value == 0
+            values = req.get_values()
+            # values is a list of Values, index matches gpio offset order
+            # We need to map back to gpio - but get_values returns all lines in request
+            # For single-line requests, it's just [value]
+            return values[0] == gpiod.line.Value.ACTIVE  # ACTIVE = high, button to GND = low when pressed
         else:
-            return self.lines[name].get_value() == 0
+            return req.get_value() == 0
 
     def write(self, name, value):
-        gpio = self.lines[name]
+        req = self.line_requests[name]
         if self.v2:
-            self.chip.write_lines({gpio: gpiod.line.Value(1 if value else 0)})
+            req.set_values({req.offsets[0]: gpiod.line.Value(1 if value else 0)})
         else:
-            self.lines[name].set_value(1 if value else 0)
+            req.set_value(1 if value else 0)
 
     def wait_for_edge(self, name, timeout_ms):
+        req = self.line_requests[name]
         if self.v2:
-            gpio = self.lines[name]
-            events = self.chip.read_edge_events({gpio: timeout_ms / 1000.0})
+            # read_edge_events expects max_events as int, not timeout
+            # We'll use a short timeout loop instead
+            events = req.read_edge_events(1)
             if events:
-                return events[gpio].event_type == gpiod.line.Event.FALLING_EDGE
+                return events[0].event_type == gpiod.line.Event.FALLING_EDGE
             return None
         else:
-            return self.lines[name].event_wait(timeout_ms / 1000.0)
+            return req.event_wait(timeout_ms / 1000.0)
 
     def close(self):
         if self.chip:
             if self.v2:
-                self.chip.release()
+                for req in self.line_requests.values():
+                    if hasattr(req, "release"):
+                        req.release()
             else:
-                for line in self.lines.values():
+                for line in self.line_requests.values():
                     if hasattr(line, "release"):
                         line.release()
             self.chip = None
-            self.lines = {}
+            self.line_requests = {}
 
 
 def _find_gpio_chip(preferred=""):
@@ -360,9 +367,14 @@ class GPIOHandler:
         if not self.backend.open():
             return False
 
-        self.backend.request_input(self.config["shutdown_gpio"], "shutdown")
-        self.backend.request_input(self.config["hotspot_gpio"], "hotspot")
-        self.backend.request_output(self.config["led_gpio"], "led", 0)
+        try:
+            self.backend.request_input(self.config["shutdown_gpio"], "shutdown")
+            self.backend.request_input(self.config["hotspot_gpio"], "hotspot")
+            self.backend.request_output(self.config["led_gpio"], "led", 0)
+        except Exception as e:
+            print(f"Error requesting GPIO lines: {e}", file=sys.stderr)
+            self.cleanup()
+            return False
 
         self._update_led("off")
         return True

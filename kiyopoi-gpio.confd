@@ -4,7 +4,7 @@
 
 # Root folder of kiyopoi-cli (where kiyopoi.py lives)
 # The init script launches: python3 ${KIYOPOI_ROOT}/kiyopoi_gpio.py --root ${KIYOPOI_ROOT}
-KIYOPOI_ROOT="/home/pi/kiyopoi-cli"
+KIYOPOI_ROOT="/home/fynn/kiyopoi"
 
 # GPIO chip path (empty = auto-detect pinctrl-bcm2835, fallback /dev/gpiochip0)
 KIYOPOI_GPIO_CHIP=""
