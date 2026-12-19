@@ -24,6 +24,19 @@ SHADOW_FILE = Path("/etc/shadow")
 GROUP_FILE = Path("/etc/group")
 
 
+def _getpass(prompt: str) -> str | None:
+    """Wrapper for getpass that handles non-TTY gracefully.
+    
+    Returns None on EOF/KeyboardInterrupt.
+    """
+    if not sys.stdin.isatty():
+        print(f"Warning: {prompt.rstrip(': ')} input may be echoed (non-TTY).")
+    try:
+        return getpass.getpass(prompt)
+    except (EOFError, KeyboardInterrupt):
+        return None
+
+
 # --- Shared helpers ---
 
 def list_users():
@@ -260,31 +273,19 @@ def _change_password_interactive(target=None, log_name="user-password"):
     # Old password prompt (only if configured)
     old_password = None
     if state == "configured":
-        try:
-            old_password = getpass.getpass("Old password     : ")
-        except (EOFError, KeyboardInterrupt):
-            print("\nConfiguration aborted.")
-            return 1
+        old_password = _getpass("Old password     : ")
         if old_password is None:
             print("\nConfiguration aborted.")
             return 1
 
     # New password
-    try:
-        new_password = getpass.getpass("New password     : ")
-    except (EOFError, KeyboardInterrupt):
-        print("\nConfiguration aborted.")
-        return 1
+    new_password = _getpass("New password     : ")
     if new_password is None:
         print("\nConfiguration aborted.")
         return 1
 
     # Confirm password
-    try:
-        confirm_password = getpass.getpass("Confirm password : ")
-    except (EOFError, KeyboardInterrupt):
-        print("\nConfiguration aborted.")
-        return 1
+    confirm_password = _getpass("Confirm password : ")
     if confirm_password is None:
         print("\nConfiguration aborted.")
         return 1
@@ -407,18 +408,16 @@ def _add_user():
         return 1
 
     # Password
-    try:
-        password = getpass.getpass("Password         : ")
-    except (EOFError, KeyboardInterrupt):
-        print("\nConfiguration aborted.")
-        return 1
+    password = _getpass("Password         : ")
     if password is None:
         print("\nConfiguration aborted.")
         return 1
+    if not password:
+        print("Error: Password cannot be empty.")
+        return 1
 
-    try:
-        confirm = getpass.getpass("Confirm password : ")
-    except (EOFError, KeyboardInterrupt):
+    confirm = _getpass("Confirm password : ")
+    if confirm is None:
         print("\nConfiguration aborted.")
         return 1
     if confirm is None:
