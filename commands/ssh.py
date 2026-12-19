@@ -349,12 +349,31 @@ def config():
             if len(changes) > 20:
                 print(f"  ... ({len(changes) - 20} more lines)")
 
-        # Lockout warning: check PasswordAuthentication and PubkeyAuthentication
+        # Security validation: check critical settings
         edited_config = _parse_sshd_config(str(temp_path))
+        
+        # Lockout warning: check PasswordAuthentication and PubkeyAuthentication
         pw_auth = edited_config.get("passwordauthentication", "yes").lower()
         pk_auth = edited_config.get("pubkeyauthentication", "yes").lower()
         if pw_auth == "no" and pk_auth == "no":
             print("Warning: Both password and public key authentication are disabled. You may be locked out of SSH.")
+        
+        # PermitRootLogin validation
+        permit_root = edited_config.get("permitrootlogin", "prohibit-password").lower()
+        if permit_root == "yes":
+            print("Warning: PermitRootLogin=yes allows root password login. Consider 'prohibit-password' or 'no'.")
+        elif permit_root == "no":
+            print("Info: PermitRootLogin=no - root login disabled.")
+        
+        # X11Forwarding validation
+        x11_fwd = edited_config.get("x11forwarding", "no").lower()
+        if x11_fwd == "yes":
+            print("Warning: X11Forwarding=yes enabled. Consider disabling if not needed.")
+        
+        # PermitEmptyPasswords validation
+        empty_pw = edited_config.get("permitemptypasswords", "no").lower()
+        if empty_pw == "yes":
+            print("Warning: PermitEmptyPasswords=yes allows empty passwords. Security risk!")
 
         # Confirmation
         if not confirmation.confirm():
