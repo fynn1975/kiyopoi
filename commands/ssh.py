@@ -57,12 +57,14 @@ def _service_state():
     return "Unknown"
 
 
+MAX_INCLUDE_DEPTH = 3
+
 def _parse_sshd_config(path, depth=0):
     """Parse sshd_config file with OpenSSH semantics.
 
     Returns dict with lowercase keys. Multi-value keys (Port, ListenAddress)
     return list of values. First occurrence wins for other keys.
-    Stops at Match line. Supports Include with max depth 3.
+    Stops at Match line. Supports Include with max depth MAX_INCLUDE_DEPTH.
     """
     config = {}
     ports = []
@@ -70,7 +72,7 @@ def _parse_sshd_config(path, depth=0):
 
     def _process_file(filepath, current_depth):
         nonlocal config, ports, listen_addresses
-        if current_depth > 3:
+        if current_depth > MAX_INCLUDE_DEPTH:
             return
         try:
             content = filepath.read_text()
